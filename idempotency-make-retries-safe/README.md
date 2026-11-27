@@ -1,6 +1,6 @@
 # Idempotency: Make Retries Safe
 
-This .NET 10 console sample grants points to an account and retries the same grant without adding points twice. A bounded `Channel<T>` passes deliveries to a background worker. The solution has one project and needs no NuGet packages, broker, or database.
+This .NET 10 sample adds points to an account, loses the acknowledgement, then retries the same grant. The account gets the points once; the retry returns the saved receipt. Deliveries reach the worker through a bounded `Channel<T>`.
 
 ## Run
 
@@ -13,33 +13,33 @@ dotnet run --project idempotency-make-retries-safe/IdempotencyDemo
 Or from this sample folder:
 
 ```bash
-dotnet build Idempotency.sln --configuration Release --warnaserror
+dotnet build Idempotency.slnx --configuration Release --warnaserror
 dotnet run --project IdempotencyDemo --configuration Release
 ```
 
-Running the program also runs its self-checks. A failed check throws and exits with a nonzero code, so you don't need a separate test project or framework.
+You need the .NET 10 SDK, but no NuGet packages, broker, or database. Running the program also runs the checks. A failed check throws and exits with a nonzero code.
 
-## What happens
+## A retry after a lost acknowledgement
 
-A grant adds 100 points, then the worker deliberately reports a simulated lost acknowledgement. The caller retries the same account and operation key. The store returns the original receipt without adding another 100 points.
+The first delivery adds 100 points. The worker then throws a simulated timeout before returning the receipt. Retrying with the same account and operation key returns that receipt without adding another 100 points.
 
-The program also checks input validation, changed-payload conflicts, and overflow before either dictionary changes. It exercises concurrent store callers, separate account scopes, and new grants. Worker checks cover bounded processing, rejection after shutdown, and continued processing after a rejected delivery.
+That receipt still describes the original grant after later grants change the balance. Retrying with a fresh key is different: the store treats it as a new grant and adds the points again. Reusing a key with a different points value fails.
 
-Retrying an earlier grant after a later one returns the original receipt, not the current balance. Submitting it with a fresh key applies another grant.
+The program checks those cases along with concurrent callers, separate accounts, invalid input, and overflow. Invalid grants and overflow must fail before either dictionary changes. It also submits work through the bounded channel, checks that the worker continues after a rejected delivery, and checks that a closed worker rejects new deliveries.
 
-## Source map
+## Files
 
-- `Program.cs`: runnable demonstration and self-checks.
-- `GrantPoints.cs` and `GrantResult.cs`: operation input and saved receipt.
-- `PointStore.cs`: validation, account/key identity, payload comparison, and the locked state change.
-- `PointWorker.cs`: bounded producer/consumer processing and simulated acknowledgement loss.
+- `Program.cs` runs the example and checks the results.
+- `GrantPoints.cs` and `GrantResult.cs` hold the request and receipt.
+- `PointStore.cs` checks the grant, finds earlier receipts, and updates the balance under a lock.
+- `PointWorker.cs` reads deliveries from the channel and can simulate a lost acknowledgement.
 
-## Limits
+## Storage and worker limits
 
-Balances, queued deliveries, and receipts live in memory and disappear on restart. Callers must share one `PointStore` instance to use the same lock and receipt map. The lock cannot roll back the two dictionary writes if a runtime failure interrupts them.
+Everything is in memory. Balances, queued deliveries, and receipts disappear when the process exits. Callers must share one `PointStore` to share its lock and receipts. The lock keeps callers from interleaving the update, but it can't roll back a runtime failure between the balance write and receipt write.
 
-The worker consumes deliveries asynchronously within the process; it isn't a durable queue or a dedicated thread. The demo caller submits one retry. The worker does not redeliver messages automatically. The acknowledgement-loss switch raises an exception at a fixed point after the grant succeeds; it does not implement a network timeout.
+The worker reads deliveries asynchronously; it doesn't own a dedicated thread or a durable queue. The caller makes one retry in the example. The worker doesn't retry failed deliveries by itself. Its acknowledgement-loss switch throws at a fixed point after the grant succeeds, rather than simulating an actual network timeout.
 
-The demo keeps every receipt until it exits. A production version needs durable storage that saves the business change and receipt in one transaction, with a shared uniqueness constraint. It also needs rules for key scope and retention, and separate handling for external effects. This store is not suitable for durable financial or reward accounting.
+Receipts stay in memory until the process exits. For real account balances, the business change and receipt need to be saved together in durable storage, with a shared uniqueness constraint. Key scope, receipt retention, and external effects also need their own rules. This in-memory store isn't suitable for durable financial or reward accounting.
 
-The English post draft is at `posts/en/idempotency-make-retries-safe/index.md` in the Blog repository. GitHub links in the draft point to the intended file locations; these new files are local until reviewed, committed, and pushed by the author.
+The related article is `posts/en/idempotency-make-retries-safe/index.md` in the Blog repository.
