@@ -1,0 +1,9 @@
+root = true
+
+[*.cs]
+dotnet_diagnostic.RS0030.severity = error
+csharp_style_expression_bodied_methods = false
+dotnet_diagnostic.IDE0022.severity = error
+
+[tests/**/*.cs]
+dotnet_diagnostic.IDE0022.severity = none

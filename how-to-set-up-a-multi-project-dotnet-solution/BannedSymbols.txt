@@ -1,0 +1,1 @@
+M:System.Environment.Exit(System.Int32);Return an exit code instead of terminating the process.
